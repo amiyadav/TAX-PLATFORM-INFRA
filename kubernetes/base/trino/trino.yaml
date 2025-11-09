@@ -1,0 +1,160 @@
+---
+# ConfigMap for Trino main configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-config
+  namespace: tax-bridge-dev
+data:
+  config.properties: |
+    coordinator=true
+    node-scheduler.include-coordinator=true
+    http-server.http.port=8080
+    discovery.uri=http://localhost:8080
+    
+    # Memory settings optimized for Docker Desktop
+    query.max-memory=2GB
+    query.max-memory-per-node=512MB
+    
+    # Task settings
+    task.concurrency=16
+    task.max-worker-threads=200
+    
+    # Exchange settings for large result sets
+    exchange.max-buffer-size=32MB
+    exchange.client-threads=25
+  
+  node.properties: |
+    node.environment=kubernetes
+    node.data-dir=/data/trino
+  
+  jvm.config: |
+    -server
+    -Xmx2G
+    -XX:+UseG1GC
+    -XX:G1HeapRegionSize=32M
+    -XX:+UseGCOverheadLimit
+    -XX:+ExplicitGCInvokesConcurrent
+    -XX:+HeapDumpOnOutOfMemoryError
+    -XX:+ExitOnOutOfMemoryError
+    -Djdk.attach.allowAttachSelf=true
+  
+  log.properties: |
+    io.trino=INFO
+---
+# ConfigMap for Trino catalog configurations
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-catalog
+  namespace: tax-bridge-dev
+data:
+  iceberg.properties: |
+    connector.name=iceberg
+    iceberg.catalog.type=rest
+    iceberg.rest-catalog.uri=http://nessie:19120/iceberg/
+    iceberg.rest-catalog.warehouse=s3://tax-bridge/warehouse
+    iceberg.file-format=PARQUET
+    
+    # S3 configuration for MinIO
+    fs.native-s3.enabled=true
+    s3.endpoint=http://minio:9000
+    s3.path-style-access=true
+    s3.aws-access-key=minioadmin
+    s3.aws-secret-key=minioadmin
+    s3.region=us-east-1
+  
+  postgres.properties: |
+    connector.name=postgresql
+    connection-url=jdbc:postgresql://postgres:5432/taxbridge
+    connection-user=flink
+    connection-password=flinkpw
+---
+# Service for Trino
+apiVersion: v1
+kind: Service
+metadata:
+  name: trino
+  namespace: tax-bridge-dev
+  labels:
+    app: trino
+spec:
+  ports:
+  - port: 8080
+    name: http
+    targetPort: 8080
+  selector:
+    app: trino
+  type: ClusterIP
+---
+# Deployment for Trino
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trino
+  namespace: tax-bridge-dev
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trino
+  template:
+    metadata:
+      labels:
+        app: trino
+    spec:
+      containers:
+      - name: trino
+        image: trinodb/trino:475
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: TRINO_ENVIRONMENT
+          value: "kubernetes"
+        
+        volumeMounts:
+        - name: config
+          mountPath: /etc/trino
+          readOnly: true
+        - name: catalog
+          mountPath: /etc/trino/catalog
+          readOnly: true
+        - name: data
+          mountPath: /data/trino
+        
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "500m"
+          limits:
+            memory: "3Gi"
+            cpu: "1000m"
+        
+        readinessProbe:
+          httpGet:
+            path: /v1/info
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        
+        livenessProbe:
+          httpGet:
+            path: /v1/info
+            port: 8080
+          initialDelaySeconds: 60
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 3
+      
+      volumes:
+      - name: config
+        configMap:
+          name: trino-config
+      - name: catalog
+        configMap:
+          name: trino-catalog
+      - name: data
+        emptyDir: {}

@@ -1,0 +1,149 @@
+---
+# Service for Flink JobManager
+apiVersion: v1
+kind: Service
+metadata:
+  name: flink-jobmanager
+  namespace: data-processing
+  labels:
+    app: flink
+    component: jobmanager
+spec:
+  type: ClusterIP
+  ports:
+    - name: rpc
+      port: 6123
+      targetPort: 6123
+      protocol: TCP
+    - name: blob
+      port: 6124
+      targetPort: 6124
+      protocol: TCP
+    - name: ui
+      port: 8081
+      targetPort: 8081
+      protocol: TCP
+    - name: metrics
+      port: 9249
+      targetPort: 9249
+      protocol: TCP
+  selector:
+    app: flink
+    component: jobmanager
+---
+# NodePort Service for Flink Web UI Access
+apiVersion: v1
+kind: Service
+metadata:
+  name: flink-jobmanager-ui
+  namespace: data-processing
+  labels:
+    app: flink
+    component: jobmanager
+spec:
+  type: NodePort
+  ports:
+    - name: ui
+      port: 8081
+      targetPort: 8081
+      nodePort: 30810
+      protocol: TCP
+  selector:
+    app: flink
+    component: jobmanager
+---
+# StatefulSet for Flink JobManager
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: flink-jobmanager
+  namespace: data-processing
+  labels:
+    app: flink
+    component: jobmanager
+spec:
+  serviceName: flink-jobmanager
+  replicas: 1
+  selector:
+    matchLabels:
+      app: flink
+      component: jobmanager
+  template:
+    metadata:
+      labels:
+        app: flink
+        component: jobmanager
+    spec:
+      containers:
+        - name: jobmanager
+          image: flink-iceberg-nessie:1.0.1
+          imagePullPolicy: Never
+          args: ["jobmanager"]
+          ports:
+            - containerPort: 6123
+              name: rpc
+            - containerPort: 6124
+              name: blob
+            - containerPort: 8081
+              name: ui
+            - containerPort: 9249
+              name: metrics
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "--add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED"
+            - name: FLINK_PROPERTIES
+              value: |
+                jobmanager.rpc.address: flink-jobmanager
+                jobmanager.rpc.port: 6123
+                env.java.opts.all: --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED
+          livenessProbe:
+            httpGet:
+              path: /overview
+              port: 8081
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /overview
+              port: 8081
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              memory: "1Gi"
+              cpu: "500m"
+            limits:
+              memory: "1.5Gi"
+              cpu: "1000m"
+          volumeMounts:
+            - name: flink-config
+              mountPath: /opt/flink/conf
+            - name: flink-data
+              mountPath: /opt/flink/data
+      volumes:
+        - name: flink-config
+          configMap:
+            name: flink-config
+            items:
+              - key: config.yaml
+                path: config.yaml
+              - key: log4j-console.properties
+                path: log4j-console.properties
+              - key: logback-console.xml
+                path: logback-console.xml
+  volumeClaimTemplates:
+    - metadata:
+        name: flink-data
+        labels:
+          app: flink
+          component: jobmanager
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+        storageClassName: local-path

@@ -1,0 +1,241 @@
+---
+# ConfigMap for Flink Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flink-config
+  namespace: tax-bridge-dev
+data:
+  config.yaml: |
+    # Core Flink Configuration
+    jobmanager.rpc.address: flink-jobmanager
+    jobmanager.rpc.port: "6123"
+    jobmanager.memory.process.size: 2048m
+    taskmanager.numberOfTaskSlots: "4"
+    taskmanager.memory.process.size: 4096m
+    state.backend: hashmap
+    high-availability: NONE
+    rest.port: "8081"
+    parallelism.default: "2"
+    
+    # Blob Server Configuration (for large JAR transfers - 171MB+)
+    blob.server.port: 6124
+    blob.fetch.timeout: 600000
+    blob.fetch.retries: 10
+    blob.fetch.num-concurrent: 50
+    blob.fetch.backlog: 1000
+    
+    # RPC and Timeout Settings
+    akka.ask.timeout: 180s
+    web.timeout: 600000
+    
+    # Java 17 Module System Options for Kryo Serialization
+    # Required to avoid InaccessibleObjectException with ByteBuffer serialization
+    env.java.opts.all: --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED
+  log4j-console.properties: |
+    rootLogger.level = INFO
+    rootLogger.appenderRef.console.ref = ConsoleAppender
+    appender.console.name = ConsoleAppender
+    appender.console.type = CONSOLE
+    appender.console.layout.type = PatternLayout
+    appender.console.layout.pattern = %d{HH:mm:ss,SSS} %-5p %-60c %x - %m%n
+---
+# Service for Flink JobManager
+apiVersion: v1
+kind: Service
+metadata:
+  name: flink-jobmanager
+  namespace: tax-bridge-dev
+  labels:
+    app: flink
+    component: jobmanager
+spec:
+  ports:
+  - name: rpc
+    port: 6123
+    targetPort: 6123
+  - name: blob
+    port: 6124
+    targetPort: 6124
+  - name: ui
+    port: 8081
+    targetPort: 8081
+  - name: metrics
+    port: 9249
+    targetPort: 9249
+  selector:
+    app: flink
+    component: jobmanager
+  type: ClusterIP
+---
+# Service for Flink TaskManager (headless for internal communication)
+apiVersion: v1
+kind: Service
+metadata:
+  name: flink-taskmanager
+  namespace: tax-bridge-dev
+  labels:
+    app: flink
+    component: taskmanager
+spec:
+  clusterIP: None
+  ports:
+  - name: data
+    port: 6121
+    targetPort: 6121
+  - name: rpc
+    port: 6122
+    targetPort: 6122
+  - name: metrics
+    port: 9249
+    targetPort: 9249
+  selector:
+    app: flink
+    component: taskmanager
+---
+# Deployment for Flink JobManager
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flink-jobmanager
+  namespace: tax-bridge-dev
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: flink
+      component: jobmanager
+  template:
+    metadata:
+      labels:
+        app: flink
+        component: jobmanager
+    spec:
+      containers:
+      - name: jobmanager
+        image: flink:2.1.0-java17
+        args: ["jobmanager"]
+        env:
+        - name: JAVA_TOOL_OPTIONS
+          value: "--add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED"
+        - name: FLINK_PROPERTIES
+          value: |
+            jobmanager.rpc.address: flink-jobmanager
+            jobmanager.memory.process.size: 2048m
+            taskmanager.numberOfTaskSlots: 4
+            state.backend: hashmap
+            state.checkpoints.dir: file:///tmp/flink-checkpoints
+            high-availability: NONE
+            blob.server.port: 6124
+            blob.fetch.timeout: 600000
+            blob.fetch.retries: 10
+            blob.fetch.num-concurrent: 50
+            blob.fetch.backlog: 1000
+            akka.ask.timeout: 180s
+            web.timeout: 600000
+            env.java.opts.all: --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED
+        ports:
+        - containerPort: 6123
+          name: rpc
+        - containerPort: 6124
+          name: blob
+        - containerPort: 8081
+          name: ui
+        - containerPort: 9249
+          name: metrics
+        volumeMounts:
+        - name: flink-config
+          mountPath: /opt/flink/conf
+        - name: flink-data
+          mountPath: /tmp
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1000m"
+          limits:
+            memory: "3Gi"
+            cpu: "2000m"
+        livenessProbe:
+          httpGet:
+            path: /overview
+            port: 8081
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /overview
+            port: 8081
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+      volumes:
+      - name: flink-config
+        configMap:
+          name: flink-config
+      - name: flink-data
+        emptyDir: {}
+---
+# Deployment for Flink TaskManager
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flink-taskmanager
+  namespace: tax-bridge-dev
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: flink
+      component: taskmanager
+  template:
+    metadata:
+      labels:
+        app: flink
+        component: taskmanager
+    spec:
+      containers:
+      - name: taskmanager
+        image: flink:2.1.0-java17
+        args: ["taskmanager"]
+        env:
+        - name: JAVA_TOOL_OPTIONS
+          value: "--add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED"
+        - name: FLINK_PROPERTIES
+          value: |
+            jobmanager.rpc.address: flink-jobmanager
+            taskmanager.memory.process.size: 4096m
+            taskmanager.numberOfTaskSlots: 4
+            state.backend: hashmap
+            blob.fetch.timeout: 600000
+            blob.fetch.retries: 10
+            blob.fetch.num-concurrent: 50
+            akka.ask.timeout: 180s
+            env.java.opts.all: --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED
+        ports:
+        - containerPort: 6121
+          name: data
+        - containerPort: 6122
+          name: rpc
+        - containerPort: 9249
+          name: metrics
+        volumeMounts:
+        - name: flink-config
+          mountPath: /opt/flink/conf
+        - name: flink-data
+          mountPath: /tmp
+        resources:
+          requests:
+            memory: "4Gi"
+            cpu: "1000m"
+          limits:
+            memory: "5Gi"
+            cpu: "2000m"
+      volumes:
+      - name: flink-config
+        configMap:
+          name: flink-config
+      - name: flink-data
+        emptyDir: {}

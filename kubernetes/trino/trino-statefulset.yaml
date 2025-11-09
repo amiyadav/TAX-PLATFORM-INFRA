@@ -1,0 +1,126 @@
+---
+# Trino StatefulSet for POC
+# Single coordinator node that also acts as worker
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: trino
+  namespace: data-catalog
+  labels:
+    app: trino
+    component: query-engine
+spec:
+  serviceName: trino
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trino
+      component: coordinator
+  template:
+    metadata:
+      labels:
+        app: trino
+        component: coordinator
+    spec:
+      containers:
+      - name: trino
+        image: trinodb/trino:475
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "1536Mi"
+            cpu: "1000m"
+        volumeMounts:
+        # Mount configuration files
+        - name: trino-configs
+          mountPath: /etc/trino
+        # Mount catalog configurations
+        - name: trino-catalogs
+          mountPath: /etc/trino/catalog
+        # Data directory for query processing
+        - name: trino-data
+          mountPath: /data/trino
+        livenessProbe:
+          httpGet:
+            path: /v1/info
+            port: 8080
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /v1/info
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+      volumes:
+      - name: trino-configs
+        configMap:
+          name: trino-configs
+      - name: trino-catalogs
+        configMap:
+          name: trino-catalogs
+  volumeClaimTemplates:
+  - metadata:
+      name: trino-data
+      labels:
+        app: trino
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      storageClassName: local-path
+      resources:
+        requests:
+          storage: 5Gi
+---
+# Headless Service for StatefulSet
+apiVersion: v1
+kind: Service
+metadata:
+  name: trino
+  namespace: data-catalog
+  labels:
+    app: trino
+spec:
+  clusterIP: None
+  ports:
+  - port: 8080
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: trino
+---
+# NodePort Service for external access
+# Provides access to both Trino API and Web UI
+apiVersion: v1
+kind: Service
+metadata:
+  name: trino-external
+  namespace: data-catalog
+  labels:
+    app: trino
+spec:
+  type: NodePort
+  ports:
+  - port: 8080
+    targetPort: 8080
+    nodePort: 30180
+    protocol: TCP
+    name: http
+  selector:
+    app: trino

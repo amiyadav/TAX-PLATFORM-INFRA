@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iceberg-rest
+  namespace: tax-bridge-dev
+  labels:
+    app: iceberg-rest
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: iceberg-rest
+  template:
+    metadata:
+      labels:
+        app: iceberg-rest
+    spec:
+      containers:
+      - name: iceberg-rest
+        image: tabulario/iceberg-rest:0.10.0
+        ports:
+        - containerPort: 8181
+          name: rest
+        env:
+        # Catalog backend - use JDBC with PostgreSQL
+        - name: CATALOG_CATALOG__IMPL
+          value: "org.apache.iceberg.jdbc.JdbcCatalog"
+        - name: CATALOG_URI
+          value: "jdbc:postgresql://postgres.tax-bridge-dev.svc.cluster.local:5432/metastore"
+        - name: CATALOG_JDBC_USER
+          value: "flink"
+        - name: CATALOG_JDBC_PASSWORD
+          value: "flink123"
+        - name: CATALOG_WAREHOUSE
+          value: "s3://tax-bridge/warehouse"
+        # S3/MinIO configuration
+        - name: CATALOG_IO__IMPL
+          value: "org.apache.iceberg.aws.s3.S3FileIO"
+        - name: CATALOG_S3_ENDPOINT
+          value: "http://minio.tax-bridge-dev.svc.cluster.local:9000"
+        - name: CATALOG_S3_PATH__STYLE__ACCESS
+          value: "true"
+        - name: CATALOG_S3_ACCESS__KEY__ID
+          value: "minioadmin"
+        - name: CATALOG_S3_SECRET__ACCESS__KEY
+          value: "minioadmin"
+        - name: AWS_REGION
+          value: "us-east-1"
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /v1/config
+            port: 8181
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /v1/config
+            port: 8181
+          initialDelaySeconds: 10
+          periodSeconds: 5

@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nessie
+  namespace: tax-bridge-dev
+  labels:
+    app: nessie
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nessie
+  template:
+    metadata:
+      labels:
+        app: nessie
+    spec:
+      containers:
+      - name: nessie
+        image:  
+        ports:
+        - containerPort: 19120
+          name: http
+        env:
+        - name: QUARKUS_HTTP_PORT
+          value: "19120"
+        - name: QUARKUS_HTTP_CORS_ORIGINS
+          value: "/.*/"
+        # Enable Iceberg REST catalog endpoints
+        - name: nessie.version.store.type
+          value: "IN_MEMORY"
+        # Configure default warehouse for Iceberg REST catalog
+        - name: nessie.catalog.default-warehouse
+          value: "warehouse"
+        # Configure warehouse location
+        - name: nessie.catalog.warehouses.warehouse.location
+          value: "s3://tax-bridge/warehouse"
+        # S3/MinIO configuration for Iceberg REST catalog  
+        - name: nessie.catalog.service.s3.default-options.endpoint
+          value: "http://minio.tax-bridge-dev.svc.cluster.local:9000"
+        - name: nessie.catalog.service.s3.default-options.path-style-access
+          value: "true"
+        - name: nessie.catalog.service.s3.default-options.access-key.name
+          value: "minioadmin"
+        - name: nessie.catalog.service.s3.default-options.access-key.secret
+          value: "minioadmin"
+        - name: nessie.catalog.service.s3.default-options.region
+          value: "us-east-1"
+        - name: AWS_ACCESS_KEY_ID
+          value: "minioadmin"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "minioadmin"
+        livenessProbe:
+          httpGet:
+            path: /api/v2/config
+            port: 19120
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /api/v2/config
+            port: 19120
+          initialDelaySeconds: 5
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nessie
+  namespace: tax-bridge-dev
+  labels:
+    app: nessie
+spec:
+  ports:
+  - port: 19120
+    targetPort: 19120
+    name: http
+  selector:
+    app: nessie
+  type: ClusterIP

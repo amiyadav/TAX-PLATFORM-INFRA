@@ -1,0 +1,42 @@
+---
+# Nessie Configuration - Minimal POC Setup
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nessie-config
+  namespace: data-catalog
+data:
+  application.properties: |
+    # Nessie Version Store Configuration
+    nessie.version.store.type=JDBC
+    
+    # PostgreSQL Database Configuration
+    quarkus.datasource.db-kind=postgresql
+    quarkus.datasource.jdbc.url=jdbc:postgresql://postgres-0.postgres.data-catalog.svc.cluster.local:5432/nessie
+    quarkus.datasource.username=nessie
+    quarkus.datasource.jdbc.min-size=2
+    quarkus.datasource.jdbc.max-size=10
+    
+    # Nessie Server Configuration
+    quarkus.http.port=19120
+    quarkus.http.host=0.0.0.0
+    
+    # Logging
+    quarkus.log.level=INFO
+    quarkus.log.category."org.projectnessie".level=INFO
+    
+    # CORS Configuration (for local development)
+    quarkus.http.cors=true
+    quarkus.http.cors.origins=*
+    
+    # Authentication (disabled for POC)
+    nessie.server.authentication.enabled=false
+    
+    # Catalog Configuration - Tax Bridge Warehouse
+    nessie.catalog.default-warehouse=warehouse
+    nessie.catalog.warehouses.warehouse.location=s3://tax-bridge/warehouse
+    
+    # S3 Object Store Configuration for MinIO
+    nessie.catalog.service.s3.default-options.endpoint=http://minio.data-storage.svc.cluster.local:9000
+    nessie.catalog.service.s3.default-options.path-style-access=true
+    nessie.catalog.service.s3.default-options.region=us-east-1

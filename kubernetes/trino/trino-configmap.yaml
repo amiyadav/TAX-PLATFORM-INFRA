@@ -1,0 +1,67 @@
+---
+# Trino Configuration Files
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-configs
+  namespace: data-catalog
+  labels:
+    app: trino
+    component: query-engine
+data:
+  # Main Trino configuration
+  config.properties: |
+    coordinator=true
+    node-scheduler.include-coordinator=true
+    http-server.http.port=8080
+    discovery.uri=http://localhost:8080
+    query.max-memory=512MB
+    query.max-memory-per-node=256MB
+    memory.heap-headroom-per-node=128MB
+
+  # JVM configuration for POC (optimized for 1GB RAM)
+  jvm.config: |
+    -server
+    -Xmx896M
+    -XX:+UseG1GC
+    -XX:G1HeapRegionSize=32M
+    -XX:+ExplicitGCInvokesConcurrent
+    -XX:+HeapDumpOnOutOfMemoryError
+    -XX:+ExitOnOutOfMemoryError
+    -XX:ReservedCodeCacheSize=256M
+    -Djdk.attach.allowAttachSelf=true
+    -Djdk.nio.maxCachedBufferSize=2000000
+
+  # Node properties
+  node.properties: |
+    node.environment=poc
+    node.data-dir=/data/trino
+
+  # Log configuration
+  log.properties: |
+    io.trino=INFO
+
+---
+# Trino Catalog Configurations
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-catalogs
+  namespace: data-catalog
+  labels:
+    app: trino
+    component: catalogs
+data:
+  # Nessie catalog with Iceberg
+  nessie.properties: |
+    connector.name=iceberg
+    iceberg.catalog.type=nessie
+    iceberg.nessie-catalog.uri=http://nessie.data-catalog.svc.cluster.local:19120/api/v2
+    iceberg.nessie-catalog.default-warehouse-dir=s3://tax-bridge/warehouse
+    iceberg.nessie-catalog.ref=main
+    fs.native-s3.enabled=true
+    s3.endpoint=http://minio.data-storage.svc.cluster.local:9000
+    s3.aws-access-key=admin
+    s3.aws-secret-key=TaxBridge2025!MinIO
+    s3.path-style-access=true
+    s3.region=us-east-1

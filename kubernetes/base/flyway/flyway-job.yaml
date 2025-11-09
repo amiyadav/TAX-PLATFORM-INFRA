@@ -1,0 +1,78 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: flyway-migration
+  labels:
+    app: flyway
+    component: migration
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: flyway
+        component: migration
+    spec:
+      restartPolicy: Never
+      initContainers:
+      - name: wait-for-postgres
+        image: postgres:15
+        command:
+        - sh
+        - -c
+        - |
+          POSTGRES_HOST="${POSTGRES_HOST:-postgres}"
+          until pg_isready -h ${POSTGRES_HOST} -p 5432 -U flink; do
+            echo "Waiting for PostgreSQL at ${POSTGRES_HOST}..."
+            sleep 5
+          done
+          echo "PostgreSQL is ready!"
+        env:
+        - name: POSTGRES_HOST
+          value: "dev-postgres-v1"  # Override in deployment
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: password
+      containers:
+      - name: flyway
+        image: tax-bridge-flyway:latest
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: POSTGRES_HOST
+          value: "dev-postgres-v1"  # Override in deployment
+        - name: POSTGRES_DB
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: database
+        - name: POSTGRES_USER
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: username
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: password
+        # Override entrypoint to pass connection details via command line
+        command: 
+        - sh
+        - -c
+        - |
+          flyway migrate -X \
+            -url="jdbc:postgresql://${POSTGRES_HOST}:5432/${POSTGRES_DB}" \
+            -user="${POSTGRES_USER}" \
+            -password="${POSTGRES_PASSWORD}" \
+            -locations="filesystem:/flyway/sql" \
+            -schemas="tax_bridge,audit"
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "250m"

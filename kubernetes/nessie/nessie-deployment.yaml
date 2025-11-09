@@ -1,0 +1,140 @@
+---
+# Nessie Secret (for database password and S3 credentials)
+# For production: Use external secrets management (e.g., HashiCorp Vault, AWS Secrets Manager)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nessie-secret
+  namespace: data-catalog
+type: Opaque
+stringData:
+  db-password: "NessieTaxBridge2025!"  # Change for production
+  s3-access-key: "admin"  # MinIO credentials
+  s3-secret-key: "TaxBridge2025!MinIO"  # Must match MinIO secret
+---
+# Nessie Deployment
+# Production-ready configuration for local and on-premise deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nessie
+  namespace: data-catalog
+  labels:
+    app: nessie
+    component: catalog
+spec:
+  replicas: 1  # Increase to 2+ for HA in production
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: nessie
+  template:
+    metadata:
+      labels:
+        app: nessie
+        component: catalog
+    spec:
+      initContainers:
+      - name: wait-for-postgres
+        image: postgres:15
+        command:
+        - /bin/sh
+        - -c
+        - |
+          until pg_isready -h postgres-0.postgres.data-catalog.svc.cluster.local -p 5432 -U nessie; do
+            echo "Waiting for PostgreSQL to be ready..."
+            sleep 2
+          done
+          echo "PostgreSQL is ready!"
+      containers:
+      - name: nessie
+        image: ghcr.io/projectnessie/nessie:0.95.0
+        imagePullPolicy: IfNotPresent
+        env:
+        # Database Configuration
+        - name: QUARKUS_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: nessie-secret
+              key: db-password
+        # S3 Configuration for MinIO
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: nessie-secret
+              key: s3-access-key
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: nessie-secret
+              key: s3-secret-key
+        - name: AWS_REGION
+          value: "us-east-1"
+        # MinIO Endpoint Configuration
+        - name: NESSIE_CATALOG_SERVICE_S3_ENDPOINT
+          value: "http://minio.data-storage.svc.cluster.local:9000"
+        - name: NESSIE_CATALOG_SERVICE_S3_PATH_STYLE_ACCESS
+          value: "true"
+        # JVM Options for POC/lightweight setup
+        - name: JAVA_OPTS
+          value: "-Xms256m -Xmx512m"
+        ports:
+        - containerPort: 19120
+          name: http
+          protocol: TCP
+        volumeMounts:
+        - name: config
+          mountPath: /deployments/config
+          readOnly: true
+        livenessProbe:
+          httpGet:
+            path: /api/v2/config
+            port: 19120
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /api/v2/config
+            port: 19120
+          initialDelaySeconds: 30
+          periodSeconds: 15
+          timeoutSeconds: 10
+          failureThreshold: 3
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "200m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+      volumes:
+      - name: config
+        configMap:
+          name: nessie-config
+---
+# Nessie Service
+# For production: Consider LoadBalancer type for on-premise with MetalLB
+apiVersion: v1
+kind: Service
+metadata:
+  name: nessie
+  namespace: data-catalog
+  labels:
+    app: nessie
+    component: catalog
+spec:
+  type: NodePort  # Use LoadBalancer for production on-premise
+  ports:
+  - port: 19120
+    targetPort: 19120
+    nodePort: 30192
+    protocol: TCP
+    name: http
+  selector:
+    app: nessie

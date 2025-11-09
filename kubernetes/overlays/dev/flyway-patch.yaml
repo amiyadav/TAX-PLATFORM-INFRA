@@ -1,0 +1,24 @@
+# Patch to fix Flyway job service names for dev overlay
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: flyway-migration
+spec:
+  template:
+    spec:
+      initContainers:
+      - name: wait-for-postgres
+        command:
+        - sh
+        - -c
+        - |
+          until pg_isready -h dev-postgres-v1 -p 5432 -U flink; do
+            echo "Waiting for PostgreSQL..."
+            sleep 5
+          done
+          echo "PostgreSQL is ready!"
+      containers:
+      - name: flyway
+        env:
+        - name: POSTGRES_HOST
+          value: "dev-postgres-v1"

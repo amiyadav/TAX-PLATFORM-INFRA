@@ -1,0 +1,289 @@
+---
+# PersistentVolume for Airflow DAGs
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: airflow-dags-pv
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: manual
+  hostPath:
+    path: /tmp/airflow-dags
+    type: DirectoryOrCreate
+---
+# PersistentVolume for Airflow Logs
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: airflow-logs-pv
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: manual
+  hostPath:
+    path: /tmp/airflow-logs
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: airflow-secret
+  namespace: tax-bridge-dev
+type: Opaque
+data:
+  # Base64 encoded values for: airflowpw
+  airflow-password: YWlyZmxvd3B3
+  # Base64 encoded values for: airflow
+  airflow-user: YWlyZmxvdw==
+  # Base64 encoded values for: airflow
+  airflow-db: YWlyZmxvdw==
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-dags-pvc
+  namespace: tax-bridge-dev
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: manual
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-logs-pvc
+  namespace: tax-bridge-dev
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: manual
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: airflow-init
+  namespace: tax-bridge-dev
+spec:
+  template:
+    spec:
+      containers:
+      - name: airflow-init
+        image: apache/airflow:2.10.0-python3.12
+        env:
+        - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+          value: "postgresql+psycopg2://flink:flinkpw@postgres-simple:5432/airflow"
+        - name: AIRFLOW__CORE__LOAD_EXAMPLES
+          value: "false"
+        - name: AIRFLOW__CORE__EXECUTOR
+          value: "LocalExecutor"
+        volumeMounts:
+        - name: airflow-dags
+          mountPath: /opt/airflow/dags
+        - name: airflow-logs
+          mountPath: /opt/airflow/logs
+        command:
+        - bash
+        - -c
+        - |
+          set -e
+          echo 'Waiting for PostgreSQL to be ready...'
+          until pg_isready -h postgres-simple -p 5432 -U flink -d taxbridge; do
+            echo "Waiting for PostgreSQL..."
+            sleep 2
+          done
+          echo 'PostgreSQL is ready!'
+          
+          # Create airflow database if it doesn't exist
+          PGPASSWORD=flinkpw psql -h postgres-simple -p 5432 -U flink -d taxbridge -tc "SELECT 1 FROM pg_database WHERE datname = 'airflow'" | grep -q 1 || \
+            PGPASSWORD=flinkpw psql -h postgres-simple -p 5432 -U flink -d taxbridge -c "CREATE DATABASE airflow"
+          
+          echo 'Initializing Airflow database...'
+          airflow db init
+          echo 'Creating admin user...'
+          airflow users create \
+            --username admin \
+            --password admin \
+            --firstname Admin \
+            --lastname User \
+            --role Admin \
+            --email admin@taxbridge.com || echo 'User already exists'
+          echo 'Airflow initialization complete!'
+      volumes:
+      - name: airflow-dags
+        persistentVolumeClaim:
+          claimName: airflow-dags-pvc
+      - name: airflow-logs
+        persistentVolumeClaim:
+          claimName: airflow-logs-pvc
+      restartPolicy: Never
+  backoffLimit: 5
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-webserver
+  namespace: tax-bridge-dev
+  labels:
+    app: airflow-webserver
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: airflow-webserver
+  template:
+    metadata:
+      labels:
+        app: airflow-webserver
+    spec:
+      initContainers:
+      - name: fix-permissions
+        image: busybox
+        command: ['sh', '-c', 'chmod 777 /opt/airflow/dags /opt/airflow/logs && chown -R 50000:0 /opt/airflow/dags /opt/airflow/logs']
+        volumeMounts:
+        - name: airflow-dags
+          mountPath: /opt/airflow/dags
+        - name: airflow-logs
+          mountPath: /opt/airflow/logs
+        securityContext:
+          runAsUser: 0
+      containers:
+      - name: airflow-webserver
+        image: apache/airflow:2.10.0-python3.12
+        ports:
+        - containerPort: 8080
+          name: webserver
+        env:
+        - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+          value: "postgresql+psycopg2://flink:flinkpw@postgres-simple:5432/airflow"
+        - name: AIRFLOW__CORE__EXECUTOR
+          value: "LocalExecutor"
+        - name: AIRFLOW__CORE__LOAD_EXAMPLES
+          value: "false"
+        - name: AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION
+          value: "false"
+        - name: AIRFLOW__WEBSERVER__EXPOSE_CONFIG
+          value: "true"
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+        volumeMounts:
+        - name: airflow-dags
+          mountPath: /opt/airflow/dags
+        - name: airflow-logs
+          mountPath: /opt/airflow/logs
+        command:
+        - airflow
+        - webserver
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: airflow-dags
+        persistentVolumeClaim:
+          claimName: airflow-dags-pvc
+      - name: airflow-logs
+        persistentVolumeClaim:
+          claimName: airflow-logs-pvc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-scheduler
+  namespace: tax-bridge-dev
+  labels:
+    app: airflow-scheduler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: airflow-scheduler
+  template:
+    metadata:
+      labels:
+        app: airflow-scheduler
+    spec:
+      initContainers:
+      - name: fix-permissions
+        image: busybox
+        command: ['sh', '-c', 'chmod 777 /opt/airflow/dags /opt/airflow/logs && chown -R 50000:0 /opt/airflow/dags /opt/airflow/logs']
+        volumeMounts:
+        - name: airflow-dags
+          mountPath: /opt/airflow/dags
+        - name: airflow-logs
+          mountPath: /opt/airflow/logs
+        securityContext:
+          runAsUser: 0
+      containers:
+      - name: airflow-scheduler
+        image: apache/airflow:2.10.0-python3.12
+        env:
+        - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+          value: "postgresql+psycopg2://flink:flinkpw@postgres-simple:5432/airflow"
+        - name: AIRFLOW__CORE__EXECUTOR
+          value: "LocalExecutor"
+        - name: AIRFLOW__CORE__LOAD_EXAMPLES
+          value: "false"
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+        volumeMounts:
+        - name: airflow-dags
+          mountPath: /opt/airflow/dags
+        - name: airflow-logs
+          mountPath: /opt/airflow/logs
+        command:
+        - airflow
+        - scheduler
+      volumes:
+      - name: airflow-dags
+        persistentVolumeClaim:
+          claimName: airflow-dags-pvc
+      - name: airflow-logs
+        persistentVolumeClaim:
+          claimName: airflow-logs-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-webserver
+  namespace: tax-bridge-dev
+  labels:
+    app: airflow-webserver
+spec:
+  ports:
+  - port: 8080
+    targetPort: 8080
+    name: webserver
+  selector:
+    app: airflow-webserver
+  type: ClusterIP

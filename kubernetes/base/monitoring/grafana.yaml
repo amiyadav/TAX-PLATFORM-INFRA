@@ -1,0 +1,356 @@
+---
+# ConfigMap for Grafana Datasource (Prometheus)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasources
+  namespace: tax-bridge-dev
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+    - name: Prometheus
+      type: prometheus
+      access: proxy
+      url: http://prometheus:9090
+      isDefault: true
+      editable: true
+    - name: Trino
+      type: postgres
+      url: trino:8080
+      database: iceberg
+      user: admin
+      editable: true
+---
+# ConfigMap for Grafana Dashboard Provisioning
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-config
+  namespace: tax-bridge-dev
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+    - name: 'Tax Bridge Dashboards'
+      orgId: 1
+      folder: 'Tax Bridge'
+      type: file
+      disableDeletion: false
+      updateIntervalSeconds: 10
+      allowUiUpdates: true
+      options:
+        path: /var/lib/grafana/dashboards
+---
+# ConfigMap for Flink Dashboard
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-flink
+  namespace: tax-bridge-dev
+data:
+  flink-dashboard.json: |
+    {
+      "dashboard": {
+        "title": "Flink Streaming Metrics",
+        "tags": ["flink", "streaming"],
+        "timezone": "browser",
+        "panels": [
+          {
+            "id": 1,
+            "title": "TaskManager Count",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "flink_jobmanager_numRegisteredTaskManagers",
+                "refId": "A"
+              }
+            ],
+            "gridPos": {"h": 8, "w": 6, "x": 0, "y": 0}
+          },
+          {
+            "id": 2,
+            "title": "Available Task Slots",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "flink_taskmanager_Status_JVM_Memory_Heap_Available",
+                "refId": "A"
+              }
+            ],
+            "gridPos": {"h": 8, "w": 6, "x": 6, "y": 0}
+          },
+          {
+            "id": 3,
+            "title": "Records Processed",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "rate(flink_taskmanager_job_task_operator_numRecordsIn[5m])",
+                "refId": "A",
+                "legendFormat": "Records In"
+              },
+              {
+                "expr": "rate(flink_taskmanager_job_task_operator_numRecordsOut[5m])",
+                "refId": "B",
+                "legendFormat": "Records Out"
+              }
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+          },
+          {
+            "id": 4,
+            "title": "JVM Memory Usage",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "flink_taskmanager_Status_JVM_Memory_Heap_Used",
+                "refId": "A",
+                "legendFormat": "Heap Used"
+              },
+              {
+                "expr": "flink_taskmanager_Status_JVM_Memory_Heap_Max",
+                "refId": "B",
+                "legendFormat": "Heap Max"
+              }
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}
+          }
+        ],
+        "refresh": "10s",
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        }
+      }
+    }
+---
+# ConfigMap for Kafka Dashboard
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-kafka
+  namespace: tax-bridge-dev
+data:
+  kafka-dashboard.json: |
+    {
+      "dashboard": {
+        "title": "Kafka Metrics",
+        "tags": ["kafka", "messaging"],
+        "timezone": "browser",
+        "panels": [
+          {
+            "id": 1,
+            "title": "Kafka Broker Status",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "kafka_server_brokertopicmetrics_messagesin_total",
+                "refId": "A"
+              }
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+          },
+          {
+            "id": 2,
+            "title": "Message Rate",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "rate(kafka_server_brokertopicmetrics_messagesin_total[5m])",
+                "refId": "A",
+                "legendFormat": "Messages In"
+              }
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+          }
+        ],
+        "refresh": "10s",
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        }
+      }
+    }
+---
+# ConfigMap for System Overview Dashboard
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-overview
+  namespace: tax-bridge-dev
+data:
+  overview-dashboard.json: |
+    {
+      "dashboard": {
+        "title": "Tax Bridge System Overview",
+        "tags": ["overview", "system"],
+        "timezone": "browser",
+        "panels": [
+          {
+            "id": 1,
+            "title": "All Pods Status",
+            "type": "table",
+            "targets": [
+              {
+                "expr": "kube_pod_status_phase{namespace=\"tax-bridge-dev\"}",
+                "refId": "A"
+              }
+            ],
+            "gridPos": {"h": 10, "w": 24, "x": 0, "y": 0}
+          },
+          {
+            "id": 2,
+            "title": "CPU Usage by Pod",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "rate(container_cpu_usage_seconds_total{namespace=\"tax-bridge-dev\"}[5m])",
+                "refId": "A"
+              }
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 10}
+          },
+          {
+            "id": 3,
+            "title": "Memory Usage by Pod",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "container_memory_usage_bytes{namespace=\"tax-bridge-dev\"}",
+                "refId": "A"
+              }
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 10}
+          }
+        ],
+        "refresh": "30s",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        }
+      }
+    }
+---
+# PersistentVolumeClaim for Grafana data
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana-pvc
+  namespace: tax-bridge-dev
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: standard
+---
+# Service for Grafana
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: tax-bridge-dev
+  labels:
+    app: grafana
+spec:
+  ports:
+  - port: 3000
+    targetPort: 3000
+    protocol: TCP
+    name: web
+  selector:
+    app: grafana
+  type: ClusterIP
+---
+# Deployment for Grafana
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: tax-bridge-dev
+  labels:
+    app: grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      securityContext:
+        fsGroup: 472
+        supplementalGroups:
+          - 0
+      containers:
+      - name: grafana
+        image: grafana/grafana:10.2.2
+        ports:
+        - containerPort: 3000
+          name: web
+        env:
+        - name: GF_SECURITY_ADMIN_USER
+          value: "admin"
+        - name: GF_SECURITY_ADMIN_PASSWORD
+          value: "admin"
+        - name: GF_INSTALL_PLUGINS
+          value: "grafana-piechart-panel,grafana-clock-panel"
+        - name: GF_SERVER_ROOT_URL
+          value: "http://localhost:3000"
+        - name: GF_ANALYTICS_REPORTING_ENABLED
+          value: "false"
+        volumeMounts:
+        - name: grafana-storage
+          mountPath: /var/lib/grafana
+        - name: grafana-datasources
+          mountPath: /etc/grafana/provisioning/datasources
+        - name: grafana-dashboards-config
+          mountPath: /etc/grafana/provisioning/dashboards
+        - name: grafana-dashboard-flink
+          mountPath: /var/lib/grafana/dashboards/flink
+        - name: grafana-dashboard-kafka
+          mountPath: /var/lib/grafana/dashboards/kafka
+        - name: grafana-dashboard-overview
+          mountPath: /var/lib/grafana/dashboards/overview
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 60
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+      volumes:
+      - name: grafana-storage
+        persistentVolumeClaim:
+          claimName: grafana-pvc
+      - name: grafana-datasources
+        configMap:
+          name: grafana-datasources
+      - name: grafana-dashboards-config
+        configMap:
+          name: grafana-dashboards-config
+      - name: grafana-dashboard-flink
+        configMap:
+          name: grafana-dashboard-flink
+      - name: grafana-dashboard-kafka
+        configMap:
+          name: grafana-dashboard-kafka
+      - name: grafana-dashboard-overview
+        configMap:
+          name: grafana-dashboard-overview

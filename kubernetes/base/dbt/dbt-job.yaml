@@ -1,0 +1,152 @@
+---
+# ConfigMap for DBT Profiles
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dbt-profiles
+  namespace: tax-bridge-dev
+data:
+  profiles.yml: |
+    tax_bridge:
+      target: dev
+      outputs:
+        dev:
+          type: trino
+          method: none
+          host: trino
+          port: 8080
+          user: admin
+          database: iceberg
+          schema: bronze
+          threads: 4
+          http_scheme: http
+          session_properties:
+            query_max_run_time: 5h
+            query_max_execution_time: 4h
+        prod:
+          type: trino
+          method: none
+          host: trino
+          port: 8080
+          user: admin
+          database: iceberg
+          schema: gold
+          threads: 8
+          http_scheme: http
+          session_properties:
+            query_max_run_time: 5h
+            query_max_execution_time: 4h
+---
+# CronJob for scheduled DBT runs
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dbt-scheduled
+  namespace: tax-bridge-dev
+  labels:
+    app: dbt
+    component: scheduled
+spec:
+  # Run every hour at minute 0
+  schedule: "0 * * * *"
+  concurrencyPolicy: Forbid  # Don't run if previous job still running
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600  # 1 hour timeout
+      template:
+        metadata:
+          labels:
+            app: dbt
+            component: scheduled
+        spec:
+          restartPolicy: OnFailure
+          containers:
+          - name: dbt
+            image: tax-bridge-dbt:latest
+            imagePullPolicy: IfNotPresent
+            command: ["dbt"]
+            args: 
+              - "run"
+              - "--target"
+              - "prod"
+              - "--full-refresh"
+            env:
+            - name: DBT_PROFILES_DIR
+              value: /home/dbt/.dbt
+            - name: DBT_PROJECT_DIR
+              value: /dbt
+            volumeMounts:
+            - name: dbt-profiles
+              mountPath: /home/dbt/.dbt
+              readOnly: true
+            - name: dbt-logs
+              mountPath: /dbt/logs
+            resources:
+              requests:
+                memory: "512Mi"
+                cpu: "500m"
+              limits:
+                memory: "2Gi"
+                cpu: "2000m"
+          volumes:
+          - name: dbt-profiles
+            configMap:
+              name: dbt-profiles
+          - name: dbt-logs
+            emptyDir: {}
+---
+# Job template for manual DBT runs
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dbt-manual-run
+  namespace: tax-bridge-dev
+  labels:
+    app: dbt
+    component: manual
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 3600
+  template:
+    metadata:
+      labels:
+        app: dbt
+        component: manual
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: dbt
+        image: tax-bridge-dbt:latest
+        imagePullPolicy: IfNotPresent
+        command: ["dbt"]
+        args: 
+          - "run"
+          - "--target"
+          - "dev"
+        env:
+        - name: DBT_PROFILES_DIR
+          value: /home/dbt/.dbt
+        - name: DBT_PROJECT_DIR
+          value: /dbt
+        volumeMounts:
+        - name: dbt-profiles
+          mountPath: /home/dbt/.dbt
+          readOnly: true
+        - name: dbt-logs
+          mountPath: /dbt/logs
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "2000m"
+      volumes:
+      - name: dbt-profiles
+        configMap:
+          name: dbt-profiles
+      - name: dbt-logs
+        emptyDir: {}

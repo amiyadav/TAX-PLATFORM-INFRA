@@ -1,0 +1,83 @@
+---
+# MinIO Client ConfigMap for bucket initialization
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: minio-init-script
+  namespace: data-storage
+data:
+  init.sh: |
+    #!/bin/sh
+    set -e
+    
+    echo "Waiting for MinIO to be ready..."
+    until mc alias set myminio http://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD}; do
+      echo "MinIO not ready yet, waiting..."
+      sleep 5
+    done
+    
+    echo "MinIO is ready. Creating bucket and configuring..."
+    
+    # Create tax-bridge bucket if it doesn't exist
+    if ! mc ls myminio/tax-bridge > /dev/null 2>&1; then
+      echo "Creating bucket: tax-bridge"
+      mc mb myminio/tax-bridge
+      echo "Bucket created successfully"
+    else
+      echo "Bucket tax-bridge already exists"
+    fi
+    
+    # Create warehouse directory
+    echo "Creating warehouse directory structure..."
+    mc ls myminio/tax-bridge/warehouse > /dev/null 2>&1 || echo "Warehouse directory will be created on first write"
+    
+    # Enable versioning for production-grade data protection
+    echo "Enabling versioning on tax-bridge bucket..."
+    mc version enable myminio/tax-bridge
+    
+    # Set bucket lifecycle policies (optional - for data retention)
+    # Uncomment and adjust as needed for production
+    # mc ilm add --expiry-days 365 myminio/tax-bridge
+    
+    echo "MinIO initialization completed successfully"
+---
+# Job to initialize MinIO buckets
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-init
+  namespace: data-storage
+  labels:
+    app: minio
+    component: init
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app: minio-init
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: mc
+        image: minio/mc:latest
+        command: ["/bin/sh", "/scripts/init.sh"]
+        env:
+        - name: MINIO_ROOT_USER
+          valueFrom:
+            secretKeyRef:
+              name: minio-creds
+              key: rootUser
+        - name: MINIO_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: minio-creds
+              key: rootPassword
+        volumeMounts:
+        - name: init-script
+          mountPath: /scripts
+      volumes:
+      - name: init-script
+        configMap:
+          name: minio-init-script
+          defaultMode: 0755

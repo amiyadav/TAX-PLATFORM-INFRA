@@ -1,0 +1,36 @@
+---
+# Tax Bridge Infrastructure Namespaces
+# Logical organization:
+# - data-storage: Object storage layer (MinIO)
+# - data-catalog: Metadata and catalog layer (Nessie + PostgreSQL + Trino)
+# - data-processing: Stream processing layer (Flink)
+---
+# Data Storage Layer - MinIO Object Storage
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: data-storage
+  labels:
+    layer: storage
+    component: object-storage
+    environment: local
+---
+# Data Catalog Layer - Nessie + PostgreSQL
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: data-catalog
+  labels:
+    layer: catalog
+    component: metadata
+    environment: local
+---
+# Data Processing Layer - Flink Stream Processing
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: data-processing
+  labels:
+    layer: processing
+    component: stream-processing
+    environment: local

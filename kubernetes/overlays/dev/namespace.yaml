@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tax-bridge-dev
+  labels:
+    environment: development
+    platform: tax-bridge

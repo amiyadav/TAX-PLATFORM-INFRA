@@ -1,0 +1,155 @@
+---
+# MinIO Credentials Secret
+# Note: For production on-premise, use external secrets management (e.g., HashiCorp Vault)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minio-creds
+  namespace: data-storage
+type: Opaque
+stringData:
+  rootUser: "admin"
+  rootPassword: "TaxBridge2025!MinIO"  # Change this for production deployment
+---
+# PersistentVolumeClaim for MinIO data
+# Minimal size for POC
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: minio-storage
+  namespace: data-storage
+  labels:
+    app: minio
+    component: storage
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi  # Minimal for POC
+  storageClassName: local-path  # K3s default storage class
+---
+# MinIO Deployment
+# For production on-premise: Consider MinIO Operator for distributed setup
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio
+  namespace: data-storage
+  labels:
+    app: minio
+    component: object-storage
+spec:
+  replicas: 1  # Single replica for local; use StatefulSet with 4+ replicas for production HA
+  strategy:
+    type: Recreate  # Ensures proper PVC handling during updates
+  selector:
+    matchLabels:
+      app: minio
+  template:
+    metadata:
+      labels:
+        app: minio
+        component: object-storage
+    spec:
+      containers:
+      - name: minio
+        image: minio/minio:latest
+        args:
+        - server
+        - /data
+        - --console-address
+        - ":9001"
+        env:
+        - name: MINIO_ROOT_USER
+          valueFrom:
+            secretKeyRef:
+              name: minio-creds
+              key: rootUser
+        - name: MINIO_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: minio-creds
+              key: rootPassword
+        - name: MINIO_REGION_NAME
+          value: "us-east-1"
+        - name: MINIO_BROWSER
+          value: "on"
+        ports:
+        - containerPort: 9000
+          name: api
+          protocol: TCP
+        - containerPort: 9001
+          name: console
+          protocol: TCP
+        volumeMounts:
+        - name: storage
+          mountPath: /data
+        livenessProbe:
+          httpGet:
+            path: /minio/health/live
+            port: 9000
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /minio/health/ready
+            port: 9000
+          initialDelaySeconds: 15
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 3
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+      volumes:
+      - name: storage
+        persistentVolumeClaim:
+          claimName: minio-storage
+---
+# MinIO API Service
+# For production: Consider LoadBalancer type for on-premise with MetalLB
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: data-storage
+  labels:
+    app: minio
+    component: api
+spec:
+  type: NodePort  # Use LoadBalancer for production on-premise
+  ports:
+  - port: 9000
+    targetPort: 9000
+    nodePort: 30900
+    protocol: TCP
+    name: api
+  selector:
+    app: minio
+---
+# MinIO Console Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio-console
+  namespace: data-storage
+  labels:
+    app: minio
+    component: console
+spec:
+  type: NodePort  # Use LoadBalancer for production on-premise
+  ports:
+  - port: 9001
+    targetPort: 9001
+    nodePort: 30901
+    protocol: TCP
+    name: console
+  selector:
+    app: minio

@@ -1,0 +1,120 @@
+---
+# Service for Flink TaskManager
+apiVersion: v1
+kind: Service
+metadata:
+  name: flink-taskmanager
+  namespace: data-processing
+  labels:
+    app: flink
+    component: taskmanager
+spec:
+  clusterIP: None
+  ports:
+    - name: data
+      port: 6121
+      targetPort: 6121
+      protocol: TCP
+    - name: rpc
+      port: 6122
+      targetPort: 6122
+      protocol: TCP
+    - name: metrics
+      port: 9249
+      targetPort: 9249
+      protocol: TCP
+  selector:
+    app: flink
+    component: taskmanager
+---
+# StatefulSet for Flink TaskManager
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: flink-taskmanager
+  namespace: data-processing
+  labels:
+    app: flink
+    component: taskmanager
+spec:
+  serviceName: flink-taskmanager
+  replicas: 2
+  selector:
+    matchLabels:
+      app: flink
+      component: taskmanager
+  template:
+    metadata:
+      labels:
+        app: flink
+        component: taskmanager
+    spec:
+      containers:
+        - name: taskmanager
+          image: flink-iceberg-nessie:1.0.1
+          imagePullPolicy: Never
+          args: ["taskmanager"]
+          ports:
+            - containerPort: 6121
+              name: data
+            - containerPort: 6122
+              name: rpc
+            - containerPort: 9249
+              name: metrics
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "--add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED"
+            - name: FLINK_PROPERTIES
+              value: |
+                jobmanager.rpc.address: flink-jobmanager
+                taskmanager.numberOfTaskSlots: 4
+                env.java.opts.all: --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED
+          livenessProbe:
+            tcpSocket:
+              port: 6122
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: 6122
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              memory: "2Gi"
+              cpu: "1000m"
+            limits:
+              memory: "2.5Gi"
+              cpu: "1500m"
+          volumeMounts:
+            - name: flink-config
+              mountPath: /opt/flink/conf
+            - name: flink-data
+              mountPath: /opt/flink/data
+      volumes:
+        - name: flink-config
+          configMap:
+            name: flink-config
+            items:
+              - key: config.yaml
+                path: config.yaml
+              - key: log4j-console.properties
+                path: log4j-console.properties
+              - key: logback-console.xml
+                path: logback-console.xml
+  volumeClaimTemplates:
+    - metadata:
+        name: flink-data
+        labels:
+          app: flink
+          component: taskmanager
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: local-path

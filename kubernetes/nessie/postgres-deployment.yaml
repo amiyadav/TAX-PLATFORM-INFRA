@@ -1,0 +1,129 @@
+---
+# PostgreSQL Secret
+# For production: Use external secrets management
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-secret
+  namespace: data-catalog
+type: Opaque
+stringData:
+  postgres-password: "PostgresTaxBridge2025!"
+  nessie-password: "NessieTaxBridge2025!"
+---
+# PostgreSQL StatefulSet
+# StatefulSet provides stable network identity and ordered deployment
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: data-catalog
+  labels:
+    app: postgres
+    component: database
+spec:
+  serviceName: postgres  # Headless service for stable network identity
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+        component: database
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:15
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: POSTGRES_DB
+          value: "nessie"
+        - name: POSTGRES_USER
+          value: "nessie"
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: nessie-password
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+        - name: POSTGRES_INITDB_ARGS
+          value: "--encoding=UTF8 --locale=C"
+        - name: POSTGRES_HOST_AUTH_METHOD
+          value: "scram-sha-256"
+        args:
+        - "-c"
+        - "max_connections=50"
+        - "-c"
+        - "shared_buffers=128MB"
+        - "-c"
+        - "work_mem=2MB"
+        ports:
+        - containerPort: 5432
+          name: postgres
+          protocol: TCP
+        volumeMounts:
+        - name: postgres-data
+          mountPath: /var/lib/postgresql/data
+        livenessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - pg_isready -U nessie
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - pg_isready -U nessie
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "500m"
+  volumeClaimTemplates:
+  - metadata:
+      name: postgres-data
+      labels:
+        app: postgres
+    spec:
+      accessModes: 
+        - ReadWriteOnce
+      storageClassName: local-path
+      resources:
+        requests:
+          storage: 5Gi
+---
+# PostgreSQL Headless Service
+# Provides stable network identity for StatefulSet pods
+# postgres-0.postgres.nessie.svc.cluster.local
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: data-catalog
+  labels:
+    app: postgres
+    component: database
+spec:
+  clusterIP: None  # Headless service for StatefulSet
+  ports:
+  - port: 5432
+    targetPort: 5432
+    protocol: TCP
+    name: postgres
+  selector:
+    app: postgres

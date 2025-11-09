@@ -1,0 +1,257 @@
+# Java / Maven
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.log
+*.ctxt
+.mtj.tmp/
+*.nar
+hs_err_pid*
+replay_pid*
+
+# Maven
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+.mvn/wrapper/maven-wrapper.jar
+
+# Docker
+*.tar
+*.tar.gz
+
+# IDE - IntelliJ IDEA
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+.idea_modules/
+
+# IDE - Eclipse
+.classpath
+.project
+.settings/
+.metadata/
+bin/
+tmp/
+*.tmp
+*.bak
+*.swp
+*~.nib
+local.properties
+.loadpath
+.recommenders
+
+# IDE - VSCode
+.vscode/
+*.code-workspace
+.history/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+*.stackdump
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msix
+*.msm
+*.msp
+*.lnk
+
+# Kubernetes secrets (DO NOT COMMIT)
+*-secret.yaml
+secrets/
+*.key
+*.pem
+*.crt
+*.p12
+*.jks
+
+# Logs
+*.log
+logs/
+*.log.*
+copy-libs.log
+download.log
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.#*
+
+# Build artifacts
+build/
+dist/
+*.zip
+
+# Environment files
+.env
+.env.local
+.env.*.local
+*.env
+
+# Python (for Airflow/DBT)
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+*.egg-info/
+.eggs/
+*.egg
+
+# Node.js (if using any JS tooling)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+
+# k3d / k8s
+*.kubeconfig
+kubeconfig*
+
+# Flink specific
+flink-*.log
+savepoints/
+checkpoints/
+*.checkpoint
+
+# MinIO / S3 data (local development)
+data/minio/
+*.s3data
+
+# Nessie data
+data/nessie/
+
+# PostgreSQL data
+data/postgres/
+
+# Trino logs
+data/trino/
+
+# Test outputs
+test-results/
+test-reports/
+
+# Backup files
+*.backup
+*.bak
+backup/
+
+# Cache directories
+.cache/
+*.cache
+
+# OS specific
+.Spotlight-V100
+.Trashes
+
+# JetBrains IDEs
+.idea/
+*.iml
+*.ipr
+*.iws
+.idea_modules/
+
+# NetBeans
+nbproject/private/
+build/
+nbbuild/
+dist/
+nbdist/
+.nb-gradle/
+
+# Compiled class files from Flink jobs
+META-INF/MANIFEST.MF
+dependency-reduced-pom.xml
+
+# Keep libs directory structure but ignore downloaded JARs
+# (JARs should be downloaded via download-libs.sh script)
+kubernetes/flink-tb-poc/libs/*.jar
+!kubernetes/flink-tb-poc/libs/download-libs.sh
+!kubernetes/flink-tb-poc/libs/.gitkeep
+
+# Vulnerability scan results
+vulnerabilities.txt
+*-vulnerabilities.txt
+
+# Helm charts (if added later)
+charts/*.tgz
+
+# Terraform state (if added later)
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+
+# Ansible (if added later)
+*.retry
+
+# Local development overrides
+docker-compose.override.yml
+.local/
+
+# Debug files
+*.dmp
+*.stacktrace
+
+# Application specific
+setup.txt
+copy-libs.log
+
+# Keep important documentation and config
+!README.md
+!*.md
+!Dockerfile
+!pom.xml
+!*.yaml
+!*.yml
+!*.sh
+!*.xml
